@@ -214,22 +214,32 @@ class SpeechConversationEngine(private val context: Context) {
         }, delayMs)
     }
 
+    fun resumeListeningIfActive(delayMs: Long = 220L) {
+        if (continuousActive && !_isSpeaking.value && !_isListening.value) {
+            scheduleRestart(delayMs)
+        }
+    }
+
     fun speak(text: String, languagePreference: LanguagePreference = currentLanguage) {
         val clean = text.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) {
+            resumeListeningIfActive(160L)
+            return
+        }
         mainHandler.post {
             if (!ttsReady || tts == null) {
                 _isSpeaking.value = false
                 if (continuousActive) scheduleRestart(200L)
                 return@post
             }
-            val locale = when {
-                OfflineCommandRouter.isTeluguText(clean) || languagePreference == LanguagePreference.TELUGU ->
-                    Locale.forLanguageTag("te-IN")
-                else -> Locale.forLanguageTag("en-IN")
+            val localeTag = when {
+                languagePreference == LanguagePreference.TELUGU -> "te-IN"
+                languagePreference == LanguagePreference.ENGLISH -> "en-IN"
+                else -> OfflineCommandRouter.detectLocaleTag(clean)
             }
-            tts?.language = locale
-            tts?.setSpeechRate(1.04f)
+            tts?.language = Locale.forLanguageTag(localeTag)
+            tts?.setSpeechRate(1.06f)
+            mainHandler.removeCallbacksAndMessages(null)
             _isSpeaking.value = true
             tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
         }

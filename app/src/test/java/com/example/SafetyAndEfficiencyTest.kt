@@ -46,9 +46,30 @@ class SafetyAndEfficiencyTest {
     }
 
     @Test
-    fun `safety gate allows safe navigation`() {
-        val (risk, _) = SafetyGate.evaluate(ToolCall(ToolName.SCROLL, mapOf("direction" to "down")), null, true)
-        assertEquals(SafetyRisk.SAFE, risk)
+    fun `safety gate allows safe navigation and ordinary actions`() {
+        val safeCalls = listOf(
+            ToolCall(ToolName.SCROLL, mapOf("direction" to "down")),
+            ToolCall(ToolName.OPEN_APP, mapOf("app" to "YouTube")),
+            ToolCall(ToolName.GO_HOME),
+            ToolCall(ToolName.GO_BACK),
+            ToolCall(ToolName.MEDIA_CONTROL, mapOf("action" to "pause")),
+            ToolCall(ToolName.COPY_TEXT, mapOf("text" to "sample")),
+            ToolCall(ToolName.PASTE_TEXT),
+            ToolCall(ToolName.PREPARE_CALL, mapOf("contact" to "Naveen"))
+        )
+        for (call in safeCalls) {
+            val (risk, _) = SafetyGate.evaluate(call, null, true)
+            assertEquals("Expected SAFE for ${call.tool}", SafetyRisk.SAFE, risk)
+        }
+    }
+
+    @Test
+    fun `safety gate requires confirmation for publish and upload in English and Telugu`() {
+        val riskyTargets = listOf("Publish", "Upload video", "అప్‌లోడ్", "పబ్లిష్")
+        for (target in riskyTargets) {
+            val (risk, _) = SafetyGate.evaluate(ToolCall(ToolName.TAP, mapOf("target" to target)), null, true)
+            assertEquals("Expected CONFIRM_REQUIRED for $target", SafetyRisk.CONFIRM_REQUIRED, risk)
+        }
     }
 
     @Test

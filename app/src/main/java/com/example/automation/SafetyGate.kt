@@ -15,10 +15,10 @@ object SafetyGate {
     private val HIGH_RISK_KEYWORDS = listOf(
         "pay now", "pay ", "send money", "upi pin", "buy now", "purchase", "place order",
         "checkout", "confirm order", "delete", "remove account", "factory reset",
-        "erase", "uninstall", "transfer", "send message", "post now", "disable security",
-        "turn off", "permissions", "change pin", "clear data",
+        "erase", "uninstall", "transfer", "send message", "post now", "publish", "upload",
+        "disable security", "turn off", "permissions", "change pin", "clear data",
         // Telugu consequential action terms
-        "పంపించు", "చెల్లింపు", "కొనుగోలు", "తొలగించు", "డిలీట్"
+        "పంపించు", "చెల్లింపు", "కొనుగోలు", "తొలగించు", "డిలీట్", "అప్‌లోడ్", "పబ్లిష్"
     )
 
     fun evaluate(call: ToolCall, currentScreen: ScreenSnapshot?, redactSensitive: Boolean): Pair<SafetyRisk, String> {

@@ -168,6 +168,10 @@ enum class ToolName(val wireName: String) {
     SCROLL("scroll"),
     TYPE_TEXT("type_text"),
     OPEN_APP("open_app"),
+    COPY_TEXT("copy_text"),
+    PASTE_TEXT("paste_text"),
+    MEDIA_CONTROL("media_control"),
+    PREPARE_CALL("prepare_call"),
     GO_BACK("go_back"),
     GO_HOME("go_home"),
     RECENT_APPS("recent_apps"),
@@ -180,6 +184,15 @@ enum class ToolName(val wireName: String) {
         fun fromWire(name: String): ToolName? = entries.firstOrNull { it.wireName == name }
     }
 }
+
+data class ActionCursorEvent(
+    val x: Float,
+    val y: Float,
+    val endX: Float? = null,
+    val endY: Float? = null,
+    val actionLabel: String = "tap",
+    val timestamp: Long = System.currentTimeMillis()
+)
 
 data class ToolCall(
     val tool: ToolName,
@@ -250,7 +263,8 @@ data class PermissionSnapshot(
     val accessibilityEnabled: Boolean = false,
     val overlayGranted: Boolean = false,
     val screenCaptureActive: Boolean = false,
-    val batteryUnrestricted: Boolean = false
+    val batteryUnrestricted: Boolean = false,
+    val contactsGranted: Boolean = false
 ) {
     val coreReady: Boolean
         get() = microphoneGranted && accessibilityEnabled

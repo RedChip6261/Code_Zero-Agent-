@@ -24,7 +24,14 @@ class AppContainer(app: Application) {
     val liveClient = GeminiLiveClient()
     val efficiencyProcessor = ScreenEfficiencyProcessor()
     val ocrEngine = LocalOcrEngine()
-    val toolExecutor = ToolExecutor(app, settingsStore, efficiencyProcessor, ocrEngine)
+    private var coordinatorRef: AgentCoordinator? = null
+    val toolExecutor = ToolExecutor(
+        context = app,
+        settingsStore = settingsStore,
+        efficiencyProcessor = efficiencyProcessor,
+        ocrEngine = ocrEngine,
+        onCursorAction = { ev -> coordinatorRef?.emitCursorAction(ev) }
+    )
     val coordinator = AgentCoordinator(
         context = app,
         secureKeyStore = secureKeyStore,
@@ -35,7 +42,7 @@ class AppContainer(app: Application) {
         efficiencyProcessor = efficiencyProcessor,
         ocrEngine = ocrEngine,
         toolExecutor = toolExecutor
-    )
+    ).also { coordinatorRef = it }
 }
 
 class CodeZeroApp : Application() {

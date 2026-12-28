@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -64,6 +65,20 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(openSettingsSignal) {
                     if (openSettingsSignal > 0L) showSettings = true
+                }
+
+                LaunchedEffect(isSessionActive) {
+                    if (isSessionActive) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
+                val contactsLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) {
+                    viewModel.refreshPermissions()
                 }
 
                 val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -143,6 +158,7 @@ class MainActivity : ComponentActivity() {
                         onOpenAccessibilitySettings = {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         },
+                        onRequestContacts = { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
                         onOpenOverlaySettings = { openOverlaySettings() },
                         onRequestScreenShare = { launchScreenShare() },
                         onOpenBatterySettings = { openBatterySettings() },

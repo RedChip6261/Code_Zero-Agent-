@@ -106,6 +106,7 @@ fun SettingsScreen(
     onRequestMic: () -> Unit,
     onRequestNotifications: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onRequestContacts: () -> Unit = {},
     onOpenOverlaySettings: () -> Unit,
     onRequestScreenShare: () -> Unit,
     onOpenBatterySettings: () -> Unit,
@@ -329,6 +330,7 @@ fun SettingsScreen(
                 SectionCard(title = "Permissions & System Setup") {
                     PermissionRow("Microphone", permissions.microphoneGranted, "Continuous Telugu-English voice", onRequestMic)
                     PermissionRow("Accessibility Service", permissions.accessibilityEnabled, "Inspect UI, tap, scroll & type", onOpenAccessibilitySettings)
+                    PermissionRow("Contacts (Optional)", permissions.contactsGranted, "Resolve contact names for safe dialer prep", onRequestContacts)
                     PermissionRow("Floating Overlay", permissions.overlayGranted, "Compact draggable orb over apps", onOpenOverlaySettings)
                     PermissionRow("Live Screen Share", permissions.screenCaptureActive, "MediaProjection frames (optional w/ A11y)", onRequestScreenShare)
                     PermissionRow("Notifications", permissions.notificationsGranted, "Active mic/screen privacy indicator", onRequestNotifications)
@@ -427,8 +429,12 @@ fun SettingsScreen(
                 SectionCard(title = "Test Telugu & English Commands") {
                     val samples = listOf(
                         "YouTube open cheyyi",
+                        "YouTube open చేసి first video play చెయ్",
+                        "Naveenకి call చెయ్",
                         "Settings loki vellu",
                         "Konchem kindaki scroll cheyyi",
+                        "Pause",
+                        "Minimize",
                         "Back ki vellu",
                         "Screen lo em undo cheppu",
                         "Ippudu stop cheyyi"

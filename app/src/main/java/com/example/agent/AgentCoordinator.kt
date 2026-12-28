@@ -13,7 +13,9 @@ import com.example.automation.LocalOcrEngine
 import com.example.automation.SafetyGate
 import com.example.automation.ScreenEfficiencyProcessor
 import com.example.automation.ScreenProjectionHolder
+import com.example.automation.ContactResolver
 import com.example.automation.ToolExecutor
+import com.example.core.ActionCursorEvent
 import com.example.core.AgentState
 import com.example.core.ChatMessage
 import com.example.core.ConnectionState
@@ -124,6 +126,13 @@ class AgentCoordinator(
     private val _isOverlayRunning = MutableStateFlow(false)
     val isOverlayRunning: StateFlow<Boolean> = _isOverlayRunning.asStateFlow()
 
+    private val _actionCursorEvent = MutableStateFlow<ActionCursorEvent?>(null)
+    val actionCursorEvent: StateFlow<ActionCursorEvent?> = _actionCursorEvent.asStateFlow()
+
+    fun emitCursorAction(event: ActionCursorEvent) {
+        _actionCursorEvent.value = event
+    }
+
     val settings: StateFlow<AgentSettings> = settingsStore.settings
     val messages: StateFlow<List<ChatMessage>> = memoryRepository.recentMessages
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -168,6 +177,7 @@ class AgentCoordinator(
         val a11y = CodeZeroAccessibilityService.isConnected.value || isAccessibilitySettingEnabled()
         val pm = context.getSystemService(PowerManager::class.java)
         val batteryFree = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+        val contacts = ContactResolver.hasContactsPermission(context)
 
         _permissions.value = PermissionSnapshot(
             microphoneGranted = mic,
@@ -175,7 +185,8 @@ class AgentCoordinator(
             accessibilityEnabled = a11y,
             overlayGranted = overlay,
             screenCaptureActive = ScreenProjectionHolder.isActive.value,
-            batteryUnrestricted = batteryFree
+            batteryUnrestricted = batteryFree,
+            contactsGranted = contacts
         )
     }
 
@@ -316,6 +327,7 @@ class AgentCoordinator(
         activeTaskJob = null
         liveAudio.stopPlayback()
         speechEngine.stopSpeaking()
+        _actionCursorEvent.value = null
         _pendingConfirmation.value = null
         confirmationDeferred?.complete(false)
         confirmationDeferred = null
@@ -327,6 +339,7 @@ class AgentCoordinator(
                 AgentState.LISTENING
             }
             _statusSubtitle.value = "Stopped — ready for next command"
+            speechEngine.resumeListeningIfActive(200L)
         } else {
             _agentState.value = AgentState.IDLE
             _statusSubtitle.value = "Stopped"
@@ -576,6 +589,7 @@ class AgentCoordinator(
                     speechEngine.speak(msg)
                     _statusSubtitle.value = msg
                     _agentState.value = if (_isSessionActive.value) AgentState.LISTENING else AgentState.IDLE
+                    speechEngine.resumeListeningIfActive(260L)
                     return@launch
                 }
 
@@ -615,6 +629,7 @@ class AgentCoordinator(
                         _statusSubtitle.value = summary
                         speechEngine.speak(summary)
                         _agentState.value = if (_isSessionActive.value) AgentState.LISTENING else AgentState.IDLE
+                        speechEngine.resumeListeningIfActive(260L)
                     }
                     return@launch
                 }
@@ -641,6 +656,7 @@ class AgentCoordinator(
                     _activeTaskLabel.value = ""
                     speechEngine.speak(reply)
                     _agentState.value = if (_isSessionActive.value) AgentState.LISTENING else AgentState.IDLE
+                    speechEngine.resumeListeningIfActive(260L)
                     return@launch
                 }
 
@@ -676,6 +692,7 @@ class AgentCoordinator(
                                 _activeTaskLabel.value = ""
                                 speechEngine.speak(reply)
                                 _agentState.value = if (_isSessionActive.value) AgentState.LISTENING else AgentState.IDLE
+                                speechEngine.resumeListeningIfActive(260L)
                                 return@launch
                             }
                         }
@@ -814,9 +831,28 @@ class AgentCoordinator(
 
                 _agentState.value = AgentState.ACTING
                 _activeTaskLabel.value = "${call.tool.wireName} ${call.args.values.firstOrNull().orEmpty()}".trim()
+                val preHash = snap.stateHash
                 val result = executeWithSafety(call)
                 executedCalls.add(call)
-                actionHistory.add("${call.tool.wireName} -> ${if (result.success) "OK" else "FAIL"}: ${result.message.take(80)}")
+
+                // Observe -> verify after every UI-mutating action so Gemini sees the real updated state
+                val uiMutating = call.tool in setOf(
+                    ToolName.TAP, ToolName.DOUBLE_TAP, ToolName.LONG_PRESS,
+                    ToolName.SWIPE, ToolName.SCROLL, ToolName.TYPE_TEXT,
+                    ToolName.PASTE_TEXT, ToolName.OPEN_APP, ToolName.GO_BACK, ToolName.GO_HOME
+                )
+                val verifyNote = if (uiMutating && result.success) {
+                    delay(if (call.tool == ToolName.OPEN_APP) 650L else 320L)
+                    val postSnap = toolExecutor.inspectScreen(captureImage = false)
+                    val changed = postSnap.stateHash != preHash || postSnap.packageName != snap.packageName
+                    if (changed) {
+                        " [verified: screen updated -> ${postSnap.packageName.substringAfterLast('.')}]"
+                    } else {
+                        " [verify: screen unchanged, consider scrolling/alternative target]"
+                    }
+                } else ""
+
+                actionHistory.add("${call.tool.wireName} -> ${if (result.success) "OK" else "FAIL"}: ${result.message.take(80)}$verifyNote")
 
                 memoryRepository.saveCheckpoint(
                     taskId = taskId,
@@ -841,7 +877,7 @@ class AgentCoordinator(
                     stopLoop = true
                     break
                 }
-                delay(280L)
+                delay(180L)
             }
             if (stopLoop) break
             if (plan.text.isNotBlank() && finalReply.isBlank()) {
@@ -885,8 +921,10 @@ class AgentCoordinator(
         memoryRepository.addTurn(currentSessionId, "assistant", spoken, "standard")
         _statusSubtitle.value = spoken
         _activeTaskLabel.value = ""
+        _actionCursorEvent.value = null
         speechEngine.speak(spoken)
         _agentState.value = if (_isSessionActive.value) AgentState.LISTENING else AgentState.IDLE
+        speechEngine.resumeListeningIfActive(320L)
     }
 
     private suspend fun executeWithSafety(call: ToolCall): ToolResult {
@@ -946,6 +984,7 @@ class AgentCoordinator(
             DiagnosticItem("Overlay Permission", if (p.overlayGranted) "Granted" else "Disabled", "Required for floating Skydive orb", p.overlayGranted),
             DiagnosticItem("Screen Sharing", if (p.screenCaptureActive) "Active" else "Standby", "MediaProjection live frames (A11y fallback available)", p.screenCaptureActive),
             DiagnosticItem("Speech Engine", if (sttOk) "Available" else "Missing", "Supports te-IN / en-IN recognition", sttOk),
+            DiagnosticItem("Contacts Lookup", if (p.contactsGranted) "Granted" else "Optional", "Enables name resolution for call prep (ACTION_DIAL)", p.contactsGranted),
             DiagnosticItem("Battery Optimization", if (p.batteryUnrestricted) "Unrestricted" else "Optimized", "Disable restriction for stable background orb", p.batteryUnrestricted),
             DiagnosticItem("Local OCR", "ML Kit Latin", "On-device offline OCR (Telugu via A11y nodes)", true)
         )

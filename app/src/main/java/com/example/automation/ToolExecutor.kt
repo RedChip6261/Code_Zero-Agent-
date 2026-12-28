@@ -1,10 +1,16 @@
 package com.example.automation
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioManager
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
+import com.example.core.ActionCursorEvent
 import com.example.core.ScreenSnapshot
 import com.example.core.ToolCall
 import com.example.core.ToolName
@@ -25,7 +31,8 @@ class ToolExecutor(
     private val context: Context,
     private val settingsStore: SettingsStore,
     private val efficiencyProcessor: ScreenEfficiencyProcessor,
-    private val ocrEngine: LocalOcrEngine
+    private val ocrEngine: LocalOcrEngine,
+    private val onCursorAction: (ActionCursorEvent) -> Unit = {}
 ) {
     private var lastSnapshot: ScreenSnapshot? = null
 
@@ -155,6 +162,7 @@ class ToolExecutor(
                 if (sx == null || sy == null || ex == null || ey == null) {
                     return ToolResult(call.tool, false, "Missing swipe coordinates")
                 }
+                onCursorAction(ActionCursorEvent(sx, sy, ex, ey, "swipe"))
                 val ok = svc.dispatchSwipe(sx, sy, ex, ey, dur)
                 ToolResult(call.tool, ok, if (ok) "Swiped" else "Swipe gesture cancelled")
             }
@@ -203,6 +211,39 @@ class ToolExecutor(
                 val query = call.args["app"].orEmpty().trim()
                 if (query.isEmpty()) return ToolResult(call.tool, false, "Missing app name")
                 openAppByNameOrPackage(query)
+            }
+
+            ToolName.COPY_TEXT -> copyTextTool(svc, call)
+
+            ToolName.PASTE_TEXT -> pasteTextTool(svc, call)
+
+            ToolName.MEDIA_CONTROL -> mediaControlTool(call)
+
+            ToolName.PREPARE_CALL -> {
+                val contact = call.args["contact"].orEmpty().trim()
+                if (contact.isEmpty()) return ToolResult(call.tool, false, "Missing contact name or number")
+                when (val prep = ContactResolver.prepareCall(context, contact)) {
+                    is CallPrepResult.DialerOpened -> ToolResult(
+                        call.tool,
+                        true,
+                        "Dialer ready for ${prep.label} (${prep.phoneNumber}). Tap call to confirm.",
+                        data = mapOf("recipient" to prep.label, "number" to prep.phoneNumber)
+                    )
+                    is CallPrepResult.MultipleMatches -> {
+                        val names = prep.matches.joinToString(", ") { "${it.displayName} (${it.phoneNumber})" }
+                        ToolResult(call.tool, false, "Multiple contacts found: $names. Which one should I prepare?")
+                    }
+                    is CallPrepResult.PermissionNeeded -> ToolResult(
+                        call.tool,
+                        false,
+                        "Opened dialer. Grant Contacts permission in Settings to look up \"${prep.query}\" by name."
+                    )
+                    is CallPrepResult.NotFound -> ToolResult(
+                        call.tool,
+                        false,
+                        "No contact named \"${prep.query}\" found."
+                    )
+                }
             }
 
             ToolName.GO_BACK -> {
@@ -328,10 +369,63 @@ class ToolExecutor(
         y: Float,
         mode: TapMode,
         call: ToolCall
-    ): Boolean = when (mode) {
-        TapMode.SINGLE -> svc.dispatchTap(x, y)
-        TapMode.DOUBLE -> svc.dispatchDoubleTap(x, y)
-        TapMode.LONG -> svc.dispatchLongPress(x, y, call.args["duration_ms"]?.toLongOrNull() ?: 650L)
+    ): Boolean {
+        onCursorAction(ActionCursorEvent(x, y, actionLabel = mode.name.lowercase()))
+        return when (mode) {
+            TapMode.SINGLE -> svc.dispatchTap(x, y)
+            TapMode.DOUBLE -> svc.dispatchDoubleTap(x, y)
+            TapMode.LONG -> svc.dispatchLongPress(x, y, call.args["duration_ms"]?.toLongOrNull() ?: 650L)
+        }
+    }
+
+    private fun copyTextTool(svc: CodeZeroAccessibilityService?, call: ToolCall): ToolResult {
+        val explicit = call.args["text"]?.trim().orEmpty()
+        val target = call.args["target"]?.trim().orEmpty()
+        val toCopy = when {
+            explicit.isNotEmpty() -> explicit
+            target.isNotEmpty() && svc != null -> {
+                val node = svc.findBestMatchingNode(target)
+                node?.takeIf { !it.isPassword }?.text?.toString().orEmpty()
+                    .ifBlank { node?.contentDescription?.toString().orEmpty() }
+            }
+            else -> ""
+        }
+        if (toCopy.isBlank()) {
+            return ToolResult(ToolName.COPY_TEXT, false, "No non-sensitive text found to copy")
+        }
+        val cm = context.getSystemService(ClipboardManager::class.java)
+            ?: return ToolResult(ToolName.COPY_TEXT, false, "Clipboard unavailable")
+        cm.setPrimaryClip(ClipData.newPlainText("Code_Zero", toCopy))
+        return ToolResult(ToolName.COPY_TEXT, true, "Copied text to clipboard")
+    }
+
+    private fun pasteTextTool(svc: CodeZeroAccessibilityService?, call: ToolCall): ToolResult {
+        if (svc == null) return needAccessibility(ToolName.PASTE_TEXT)
+        val cm = context.getSystemService(ClipboardManager::class.java)
+            ?: return ToolResult(ToolName.PASTE_TEXT, false, "Clipboard unavailable")
+        val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        if (clip.isBlank()) {
+            return ToolResult(ToolName.PASTE_TEXT, false, "Clipboard is empty")
+        }
+        val ok = svc.typeText(clip, call.args["target"])
+        return ToolResult(ToolName.PASTE_TEXT, ok, if (ok) "Pasted clipboard text" else "Could not find editable non-password field")
+    }
+
+    private fun mediaControlTool(call: ToolCall): ToolResult {
+        val audioManager = context.getSystemService(AudioManager::class.java)
+            ?: return ToolResult(ToolName.MEDIA_CONTROL, false, "AudioManager unavailable")
+        val action = call.args["action"]?.lowercase().orEmpty().ifBlank { "toggle" }
+        val keyCode = when (action) {
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "next", "skip" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        }
+        val now = SystemClock.uptimeMillis()
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now + 10, KeyEvent.ACTION_UP, keyCode, 0))
+        return ToolResult(ToolName.MEDIA_CONTROL, true, "Media $action sent")
     }
 
     private fun findSemanticElement(elements: List<UiElement>, query: String): UiElement? {

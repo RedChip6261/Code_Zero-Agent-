@@ -18,11 +18,14 @@ object GeminiToolSchemas {
             Rules:
             1. Prefer semantic element targets (`target` text/contentDesc/viewId) over raw coordinates.
             2. Use coordinates only as fallback when no matching node exists.
-            3. Keep replies concise (1-2 short sentences), natural, and action-oriented. Never narrate internal JSON or tool names.
-            4. After executing a UI action, inspect the updated screen result before claiming success.
-            5. Never bypass security screens, lock screens, biometrics, OTPs, or password fields.
-            6. For payments, purchases, sending messages, deleting files, or changing security settings, call the tool normally—the local safety gate will ask the user to confirm.
-            7. If the user says stop / ippudu stop cheyyi / cancel, call stop_task immediately.
+            3. Understand unseen natural-language requests across any app using observe -> plan -> execute -> verify -> repeat.
+            4. For multi-step goals like "YouTube open చేసి first video play చెయ్", open the app, inspect the updated screen, select the actual first video item, tap it, and verify playback started.
+            5. For calls like "Naveenకి call చెయ్", use `prepare_call` to resolve the contact and open the dialer safely—never place an unconfirmed silent call.
+            6. For WhatsApp attachments or YouTube uploads, navigate to the workflow, ask briefly only for genuinely missing details (recipient, file, title), and verify before sending/publishing.
+            7. Never require confirmation for ordinary scrolling, opening apps, minimizing/home, back, or play/pause.
+            8. Keep replies concise (1-2 short sentences) in the user's language. Never narrate internal JSON or tool names.
+            9. Never bypass security screens, lock screens, biometrics, OTPs, or password fields.
+            10. If the user says stop / ippudu stop cheyyi / ఆపు / cancel, call stop_task immediately.
             $langHint
         """.trimIndent()
     }
@@ -112,8 +115,33 @@ object GeminiToolSchemas {
             mapOf("app" to ("STRING" to "App display name (e.g. YouTube, WhatsApp, Settings) or package name")),
             listOf("app")
         )
+        addTool(
+            "copy_text",
+            "Copy text to the Android clipboard (explicit text or currently focused/targeted element).",
+            mapOf(
+                "text" to ("STRING" to "Text to copy directly"),
+                "target" to ("STRING" to "Optional screen element label whose text to copy")
+            )
+        )
+        addTool(
+            "paste_text",
+            "Paste clipboard contents into the focused or targeted editable field.",
+            mapOf("target" to ("STRING" to "Optional editable field label/hint"))
+        )
+        addTool(
+            "media_control",
+            "Control active media playback.",
+            mapOf("action" to ("STRING" to "play, pause, toggle, next, or previous")),
+            listOf("action")
+        )
+        addTool(
+            "prepare_call",
+            "Resolve a contact name or phone number and open the Android dialer ready for the user to place the call safely.",
+            mapOf("contact" to ("STRING" to "Contact display name (e.g. Naveen) or phone number")),
+            listOf("contact")
+        )
         addTool("go_back", "Navigate Back.", emptyMap())
-        addTool("go_home", "Navigate to Home screen.", emptyMap())
+        addTool("go_home", "Minimize current app and go to Home screen.", emptyMap())
         addTool("recent_apps", "Open Recent Apps switcher.", emptyMap())
         addTool(
             "wait_for_element",

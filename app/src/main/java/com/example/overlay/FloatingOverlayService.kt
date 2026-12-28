@@ -50,6 +50,7 @@ class FloatingOverlayService : Service() {
     private var taskText: TextView? = null
     private var shareBadge: TextView? = null
     private var params: WindowManager.LayoutParams? = null
+    private var cursorView: ActionCursorView? = null
     private var expanded = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -252,6 +253,20 @@ class FloatingOverlayService : Service() {
         container.addView(panel, panelLp)
         rootView = container
         runCatching { windowManager?.addView(container, lp) }
+
+        // Dedicated non-touchable animated cursor layer for tap/swipe visual feedback
+        val cursor = ActionCursorView(this)
+        val cursorLp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        cursorView = cursor
+        runCatching { windowManager?.addView(cursor, cursorLp) }
     }
 
     private fun observeCoordinatorState() {
@@ -278,6 +293,29 @@ class FloatingOverlayService : Service() {
                     else -> "#38BDF8"
                 }
                 (orbView?.background as? GradientDrawable)?.setStroke(dp(2), Color.parseColor(strokeColor))
+                // Keep screen awake over other apps while Code_Zero session is active
+                val lp = params
+                val rv = rootView
+                if (lp != null && rv != null) {
+                    val active = state != AgentState.IDLE
+                    val hasFlag = (lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+                    if (active && !hasFlag) {
+                        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        runCatching { windowManager?.updateViewLayout(rv, lp) }
+                    } else if (!active && hasFlag) {
+                        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+                        runCatching { windowManager?.updateViewLayout(rv, lp) }
+                    }
+                }
+            }
+        }
+        scope.launch {
+            coord.actionCursorEvent.collect { ev ->
+                if (ev == null) {
+                    cursorView?.clear()
+                } else {
+                    cursorView?.showAction(ev)
+                }
             }
         }
     }
@@ -315,7 +353,9 @@ class FloatingOverlayService : Service() {
         (application as? CodeZeroApp)?.container?.coordinator?.setOverlayRunning(false)
         scope.cancel()
         rootView?.let { runCatching { windowManager?.removeView(it) } }
+        cursorView?.let { runCatching { windowManager?.removeView(it) } }
         rootView = null
+        cursorView = null
         super.onDestroy()
     }
 

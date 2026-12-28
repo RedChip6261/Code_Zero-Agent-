@@ -13,13 +13,14 @@ sealed class OfflineRouteResult {
 
 /**
  * Deterministic, ultra-fast (<5ms) Telugu + English + Tanglish/Tenglish command router.
- * Executes common commands completely offline with zero Gemini API tokens.
+ * Executes unambiguous local actions completely offline with zero Gemini API tokens,
+ * and escalates multi-step or contextual requests to Gemini.
  */
 object OfflineCommandRouter {
 
     private val STOP_PHRASES = listOf(
         "stop", "cancel", "abort", "halt", "ippudu stop", "stop cheyyi", "stop chey",
-        "aapu", "aapey", "aapandi", "ఆపు", "ఆపేయ్", "స్టాప్"
+        "aapu", "aapey", "aapandi", "ఆపు", "ఆపేయ్", "స్టాప్", "ఆగు"
     )
 
     private val INTERNAL_SETTINGS_PATTERNS = listOf(
@@ -32,7 +33,8 @@ object OfflineCommandRouter {
     )
 
     private val HOME_PHRASES = listOf(
-        "go home", "home ki vellu", "home screen", "home", "హోమ్"
+        "go home", "home ki vellu", "home screen", "home", "minimize", "minimize app",
+        "మినిమైజ్", "హోమ్"
     )
 
     private val RECENTS_PHRASES = listOf(
@@ -51,7 +53,9 @@ object OfflineCommandRouter {
 
     fun isStopCommand(rawText: String): Boolean {
         val lower = rawText.trim().lowercase()
-        return STOP_PHRASES.any { lower == it || lower.startsWith("$it ") || lower.contains(" $it") || lower.contains(it) && lower.length <= 28 }
+        return STOP_PHRASES.any {
+            lower == it || lower.startsWith("$it ") || lower.contains(" $it") || (lower.contains(it) && lower.length <= 28)
+        }
     }
 
     fun route(rawText: String): OfflineRouteResult {
@@ -71,26 +75,66 @@ object OfflineCommandRouter {
             return OfflineRouteResult.OpenInternalSettings
         }
 
-        // 3. Compound multi-step commands go to Gemini planner (e.g., "WhatsApp open chesi message draft cheyyi")
-        val isCompound = lower.contains(" chesi ") || lower.contains(" and then ") ||
-            lower.contains(" draft ") || lower.contains(" summarize ") ||
-            lower.contains(" explain ") || lower.contains(" search ") && lower.contains(" play ")
+        // 3. Compound multi-step commands go to Gemini planner
+        // (e.g. "YouTube open చేసి first video play చెయ్", "WhatsApp open chesi message draft cheyyi")
+        val isCompound = lower.contains(" chesi ") || lower.contains(" చేసి ") ||
+            lower.contains(" and then ") || lower.contains(" first video") ||
+            lower.contains(" draft ") || lower.contains(" upload ") ||
+            lower.contains(" attach ") || lower.contains(" summarize ") ||
+            lower.contains(" explain ") || (lower.contains(" search ") && lower.contains(" play "))
         if (isCompound) {
             return OfflineRouteResult.NeedsCloudReasoning(trimmed, "Multi-step command")
         }
 
-        // 4. Navigation commands
+        // 4. Safe Call Preparation ("Naveenకి call చెయ్", "Naveen ki call cheyyi", "call Naveen")
+        extractCallTarget(trimmed, lower)?.let { contact ->
+            return OfflineRouteResult.SingleTool(
+                ToolCall(ToolName.PREPARE_CALL, mapOf("contact" to contact)),
+                "Preparing call to $contact."
+            )
+        }
+
+        // 5. Navigation & Minimize (ordinary actions, zero confirmation)
         if (BACK_PHRASES.any { lower == it || lower.contains("back ki") || lower.contains("back vellu") || lower.contains("venakki") }) {
             return OfflineRouteResult.SingleTool(ToolCall(ToolName.GO_BACK), "Going back.")
         }
-        if (HOME_PHRASES.any { lower == it || lower.contains("home ki") || lower.contains("home screen") }) {
+        if (HOME_PHRASES.any { lower == it || lower.contains("home ki") || lower.contains("home screen") || lower.contains("minimize") || lower.contains("మినిమైజ్") }) {
             return OfflineRouteResult.SingleTool(ToolCall(ToolName.GO_HOME), "Going home.")
         }
         if (RECENTS_PHRASES.any { lower.contains(it) }) {
             return OfflineRouteResult.SingleTool(ToolCall(ToolName.RECENT_APPS), "Opening recent apps.")
         }
 
-        // 5. Scroll commands (Telugu + English)
+        // 6. Media controls (play/pause/next/previous)
+        extractMediaAction(lower)?.let { action ->
+            val reply = when (action) {
+                "play" -> "Playing media."
+                "pause" -> "Paused."
+                "next" -> "Skipping to next."
+                "previous" -> "Going to previous."
+                else -> "Toggling playback."
+            }
+            return OfflineRouteResult.SingleTool(
+                ToolCall(ToolName.MEDIA_CONTROL, mapOf("action" to action)),
+                reply
+            )
+        }
+
+        // 7. Clipboard Copy / Paste
+        if (lower == "paste" || lower == "paste it" || lower.contains("paste cheyyi") || lower.contains("పేస్ట్")) {
+            return OfflineRouteResult.SingleTool(ToolCall(ToolName.PASTE_TEXT), "Pasting.")
+        }
+        if (lower.startsWith("copy ")) {
+            val content = trimmed.substring(5).trim()
+            if (content.isNotEmpty()) {
+                return OfflineRouteResult.SingleTool(
+                    ToolCall(ToolName.COPY_TEXT, mapOf("text" to content)),
+                    "Copied."
+                )
+            }
+        }
+
+        // 8. Scroll commands (Telugu + English)
         if (lower.contains("scroll") || lower.contains("kindaki") || lower.contains("paiki") || lower.contains("కిందకి") || lower.contains("పైకి")) {
             val dir = when {
                 lower.contains("up") || lower.contains("paiki") || lower.contains("పైకి") -> "up"
@@ -115,12 +159,12 @@ object OfflineCommandRouter {
             )
         }
 
-        // 6. Describe screen
+        // 9. Describe screen
         if (DESCRIBE_SCREEN_PATTERNS.any { lower.contains(it) }) {
             return OfflineRouteResult.DescribeScreenLocal
         }
 
-        // 7. Open app patterns ("YouTube open cheyyi", "Settings loki vellu", "open Chrome")
+        // 10. Open app patterns ("YouTube open cheyyi", "Settings loki vellu", "open Chrome")
         val openTarget = extractOpenAppTarget(trimmed, lower)
         if (openTarget != null) {
             return OfflineRouteResult.SingleTool(
@@ -129,7 +173,7 @@ object OfflineCommandRouter {
             )
         }
 
-        // 8. Explicit click/tap target ("click Save", "Login button click cheyyi", "tap Search")
+        // 11. Explicit click/tap target
         val tapTarget = extractTapTarget(trimmed, lower)
         if (tapTarget != null && tapTarget.lowercase() !in AMBIGUOUS_TARGETS) {
             return OfflineRouteResult.SingleTool(
@@ -138,7 +182,7 @@ object OfflineCommandRouter {
             )
         }
 
-        // 9. Explicit type text ("type hello world")
+        // 12. Explicit type text ("type hello world")
         if (lower.startsWith("type ")) {
             val content = trimmed.substring(5).trim()
             if (content.isNotEmpty()) {
@@ -150,6 +194,32 @@ object OfflineCommandRouter {
         }
 
         return OfflineRouteResult.NeedsCloudReasoning(trimmed, "Semantic/contextual reasoning needed")
+    }
+
+    private fun extractCallTarget(raw: String, lower: String): String? {
+        if (lower.startsWith("call ")) {
+            val rest = raw.substring(5).replace(Regex("""(?i)\b(please|cheyyi|chey)\b"""), "").trim()
+            if (rest.isNotBlank() && rest.split(" ").size <= 3) return rest
+        }
+        val patterns = listOf(
+            Regex("""^(.+?)\s*కి\s+call\s*(?:చెయ్|చేయి|cheyyi|chey)?$""", RegexOption.IGNORE_CASE),
+            Regex("""^(.+?)\s+ki\s+call\s*(?:cheyyi|chey|చెయ్)?$""", RegexOption.IGNORE_CASE),
+            Regex("""^(.+?)\s+call\s+(?:cheyyi|chey|చెయ్)$""", RegexOption.IGNORE_CASE)
+        )
+        for (p in patterns) {
+            val m = p.find(raw)
+            val name = m?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (name.isNotBlank() && name.split(" ").size <= 3) return name
+        }
+        return null
+    }
+
+    private fun extractMediaAction(lower: String): String? = when {
+        lower == "pause" || lower == "pause video" || lower == "pause music" || lower == "పాజ్" -> "pause"
+        lower == "play" || lower == "resume" || lower == "play video" || lower == "ప్లే" -> "play"
+        lower == "next song" || lower == "next video" || lower == "next track" -> "next"
+        lower == "previous song" || lower == "previous video" || lower == "previous track" -> "previous"
+        else -> null
     }
 
     private fun extractOpenAppTarget(raw: String, lower: String): String? {
@@ -196,4 +266,7 @@ object OfflineCommandRouter {
 
     fun isTeluguText(text: String): Boolean =
         text.any { ch -> ch in '\u0C00'..'\u0C7F' }
+
+    fun detectLocaleTag(text: String): String =
+        if (isTeluguText(text)) "te-IN" else "en-IN"
 }
