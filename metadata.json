@@ -1,0 +1,6 @@
+{
+  "name": "Code_Zero",
+  "description": "Hands-free Gemini-powered Android voice and screen automation agent with live screen understanding, Telugu-English conversation, floating overlay, and V6 efficiency engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
