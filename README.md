@@ -38,12 +38,12 @@ Native Android hands-free voice and screen automation agent powered by Google Ge
 | Live `AccessibilityService`, `MediaProjection`, `AudioRecord`, Gemini Live WebSocket, OxygenOS battery profiling, YouTube/WhatsApp end-to-end flows | Physical OnePlus 12R / Android 14–17 | Not executed in cloud container (requires physical device) |
 
 ## Build & Verified Artifact
-- CI workflow (`.github/workflows/build.yml`) runs on **JDK 21** (matching Robolectric 4.16.1 + SDK 36) and uploads both APK and JUnit/Robolectric XML reports.
+- CI workflow (`.github/workflows/build.yml`) runs on **JDK 21** (matching Robolectric 4.16.1 + SDK 36), provisions `debug.keystore` before `assembleDebug` from optional GitHub Secret `DEBUG_KEYSTORE_BASE64` (for persistent upgrade compatibility) or falls back to `keytool` (`alias=androiddebugkey`, password `android`), removes secret-derived keystores after the run, strictly verifies the APK signature with `apksigner`, and uploads both APK and JUnit/Robolectric XML reports. Never commit private signing keys (`debug.keystore` is gitignored).
 - Verified debug APK (`app/build/outputs/apk/debug/app-debug.apk`):
   - Package: `com.aistudio.codezero.kxmpzq`
   - Version: `1.0.0` (`versionCode=1`), `targetSdk=37`
   - Size: `63M`
-  - SHA-256: `0e83d3b98e651d011ff2d51a9833fd08b2ca1715468d3369fee3893d75afab0b`
+  - SHA-256: `92dd782539782aeed189fb142c0a9780e00af5e87dbf3c65b05de8e5dd231003`
   - Signing: V2 verified (Android Debug cert SHA-256 `fc5b504a3bb9c6d2080cdaed42c09229cd0acf2110989027a05d470ae3db3899`)
 
 ```bash
