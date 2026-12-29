@@ -1,0 +1,7 @@
+<resources>
+<string name="service_info">During a session, Glide shows controls above apps and can read, tap, scroll and type for you. When screen sharing is on, active app images and labels go to Google Gemini. Stop ends the session. You can turn off this service here.</string>
+<style name="GlideTheme" parent="@android:style/Theme.Material.NoActionBar">
+<item name="android:windowBackground">#0B0C14</item><item name="android:colorAccent">#B8ABFF</item>
+<item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">false</item>
+<item name="android:navigationBarColor">#0B0C14</item><item name="android:windowLightNavigationBar">false</item>
+</style></resources>

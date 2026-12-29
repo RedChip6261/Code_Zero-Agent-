@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.codezero.glideplus" android:versionCode="2" android:versionName="1.1.0">
+ <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="36"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.READ_CONTACTS"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+ <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+ <queries>
+  <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+  <intent><action android:name="android.speech.RecognitionService"/></intent>
+  <package android:name="com.google.android.youtube"/>
+ </queries>
+ <application android:label="Glide Plus" android:icon="@drawable/glide" android:theme="@style/GlideTheme" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true" android:enableOnBackInvokedCallback="true">
+  <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+  <activity android:name=".Preferences" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+  <activity android:name=".Microphone" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="app.codezero.glideplus.audio" android:theme="@android:style/Theme.Material.Dialog.NoActionBar"/>
+  <service android:name=".Pilot" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="Glide Plus controls">
+   <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+   <meta-data android:name="android.accessibilityservice" android:resource="@xml/pilot"/>
+  </service>
+  <service android:name=".Session" android:exported="false" android:foregroundServiceType="microphone|specialUse" android:stopWithTask="false">
+   <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started, visible interactive assistant with ongoing stop control while working in other apps."/>
+  </service>
+  <service android:name=".GlideTile" android:label="Glide Plus" android:icon="@drawable/mark" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+   <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+  </service>
+ </application>
+</manifest>

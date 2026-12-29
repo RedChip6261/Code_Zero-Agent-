@@ -1,0 +1,5 @@
+ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478  libs/annotations-13.0.jar
+f9cdcdbff1f5de85380ae526977e683726c2aa42db1ed6e6e50ae89e496e95fd  libs/kotlin-stdlib-1.9.25.jar
+b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0  libs/okhttp-4.12.0.jar
+fe6fe91378f9bfa7b08c3864828ce418005cf28acca12e8847eb65c565c37500  libs/okio-jvm-3.9.1.jar
+3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  tests/json.jar
