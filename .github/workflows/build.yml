@@ -26,6 +26,12 @@ jobs:
       - name: Run Unit & Robolectric Tests (SDK 36)
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
+      - name: Provision CI-only debug signing key
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          fi
+
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
@@ -39,9 +45,8 @@ jobs:
             "$AAPT" dump badging "$APK" | grep -E "package:|sdkVersion:|targetSdkVersion:|application-label:" || true
           fi
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1 || true)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK" | head -n 10 || true
-          fi
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK"
 
       - name: Upload Test Report Artifact
         if: always()

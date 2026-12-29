@@ -11,6 +11,8 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -20,6 +22,7 @@ interface GeminiLiveListener {
     fun onConnected()
     fun onAudioPcm24k(pcmBytes: ByteArray)
     fun onTextDelta(text: String)
+    fun onInputTranscript(text: String) {}
     fun onToolCall(call: ToolCall)
     fun onInterrupted()
     fun onTurnComplete()
@@ -42,6 +45,7 @@ class GeminiLiveClient(
     private var webSocket: WebSocket? = null
     private val connected = AtomicBoolean(false)
     private val setupSent = AtomicBoolean(false)
+    private val generation = AtomicLong(0)
 
     val isConnected: Boolean get() = connected.get()
 
@@ -53,6 +57,7 @@ class GeminiLiveClient(
         listener: GeminiLiveListener
     ) {
         disconnect()
+        val owner = generation.get()
         if (apiKey.isBlank()) {
             listener.onDisconnected("Missing Gemini API key", isError = true)
             return
@@ -64,16 +69,21 @@ class GeminiLiveClient(
 
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
-                connected.set(true)
+                if (generation.get() != owner) { ws.cancel(); return }
                 setupSent.set(true)
                 ws.send(buildSetupPayload(cleanModel, voice, language))
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
-                handleServerMessage(text, listener)
+                if (generation.get() == owner) handleServerMessage(text, listener)
+            }
+
+            override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                if (generation.get() == owner) handleServerMessage(bytes.utf8(), listener)
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                if (generation.get() != owner) return
                 connected.set(false)
                 val status = response?.code?.let { " (HTTP $it)" }.orEmpty()
                 val msg = SecureKeyStore.redactForLogging("${t.message ?: "WebSocket failure"}$status")
@@ -81,6 +91,7 @@ class GeminiLiveClient(
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                if (generation.get() != owner) return
                 connected.set(false)
                 val err = code != 1000 && code != 1001
                 listener.onDisconnected(
@@ -91,7 +102,7 @@ class GeminiLiveClient(
         })
     }
 
-    private fun buildSetupPayload(model: String, voice: VoiceOption, language: LanguagePreference): String {
+    internal fun buildSetupPayload(model: String, voice: VoiceOption, language: LanguagePreference): String {
         val voiceConfig = JSONObject().put(
             "prebuiltVoiceConfig",
             JSONObject().put("voiceName", voice.apiName)
@@ -102,6 +113,8 @@ class GeminiLiveClient(
         val setup = JSONObject()
             .put("model", "models/$model")
             .put("generationConfig", genConfig)
+            .put("inputAudioTranscription", JSONObject())
+            .put("outputAudioTranscription", JSONObject())
             .put(
                 "systemInstruction",
                 JSONObject().put(
@@ -118,11 +131,11 @@ class GeminiLiveClient(
         return JSONObject().put("setup", setup).toString()
     }
 
-    private fun handleServerMessage(raw: String, listener: GeminiLiveListener) {
+    internal fun handleServerMessage(raw: String, listener: GeminiLiveListener) {
         runCatching {
             val root = JSONObject(raw)
             if (root.has("setupComplete")) {
-                listener.onConnected()
+                if (connected.compareAndSet(false, true)) listener.onConnected()
                 return
             }
 
@@ -131,12 +144,16 @@ class GeminiLiveClient(
                 if (serverContent.optBoolean("interrupted", false)) {
                     listener.onInterrupted()
                 }
+                val input = serverContent.optJSONObject("inputTranscription")?.optString("text").orEmpty()
+                if (input.isNotBlank()) listener.onInputTranscript(input)
+                val output = serverContent.optJSONObject("outputTranscription")?.optString("text").orEmpty()
+                if (output.isNotBlank()) listener.onTextDelta(output)
                 val modelTurn = serverContent.optJSONObject("modelTurn")
                 val parts = modelTurn?.optJSONArray("parts")
                 if (parts != null) {
                     for (i in 0 until parts.length()) {
                         val part = parts.getJSONObject(i)
-                        if (part.has("text")) {
+                        if (part.has("text") && output.isBlank() && !part.optBoolean("thought")) {
                             val t = part.optString("text")
                             if (t.isNotBlank()) listener.onTextDelta(t)
                         }
@@ -181,12 +198,10 @@ class GeminiLiveClient(
         val payload = JSONObject().put(
             "realtimeInput",
             JSONObject().put(
-                "mediaChunks",
-                JSONArray().put(
-                    JSONObject()
-                        .put("mimeType", "audio/pcm;rate=16000")
-                        .put("data", Base64.encodeToString(pcmBytes, Base64.NO_WRAP))
-                )
+                "audio",
+                JSONObject()
+                    .put("mimeType", "audio/pcm;rate=16000")
+                    .put("data", Base64.encodeToString(pcmBytes, Base64.NO_WRAP))
             )
         )
         return ws.send(payload.toString())
@@ -198,12 +213,10 @@ class GeminiLiveClient(
         val payload = JSONObject().put(
             "realtimeInput",
             JSONObject().put(
-                "mediaChunks",
-                JSONArray().put(
-                    JSONObject()
-                        .put("mimeType", "image/jpeg")
-                        .put("data", jpegBase64)
-                )
+                "video",
+                JSONObject()
+                    .put("mimeType", "image/jpeg")
+                    .put("data", jpegBase64)
             )
         )
         return ws.send(payload.toString())
@@ -243,6 +256,7 @@ class GeminiLiveClient(
     }
 
     fun disconnect() {
+        generation.incrementAndGet()
         connected.set(false)
         setupSent.set(false)
         runCatching { webSocket?.close(1000, "Client stop") }

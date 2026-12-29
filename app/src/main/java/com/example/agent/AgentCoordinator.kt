@@ -383,6 +383,7 @@ class AgentCoordinator(
         _connectionStatus.value = ConnectionStatus(ConnectionState.TESTING, "Connecting Live WebSocket...", s.liveModel)
 
         val transcriptBuffer = StringBuilder()
+        val inputBuffer = StringBuilder()
 
         liveClient.connect(
             apiKey = apiKey,
@@ -414,6 +415,11 @@ class AgentCoordinator(
                     liveAudio.playPcm24k(pcmBytes)
                 }
 
+                override fun onInputTranscript(text: String) {
+                    inputBuffer.append(text)
+                    _livePartialTranscript.value = inputBuffer.toString()
+                }
+
                 override fun onTextDelta(text: String) {
                     transcriptBuffer.append(text)
                     _livePartialTranscript.value = transcriptBuffer.toString()
@@ -439,6 +445,7 @@ class AgentCoordinator(
                 override fun onInterrupted() {
                     liveAudio.stopPlayback()
                     transcriptBuffer.clear()
+                    inputBuffer.clear()
                     _livePartialTranscript.value = ""
                     _agentState.value = AgentState.LISTENING
                     _statusSubtitle.value = "Interrupted — listening..."
@@ -447,7 +454,12 @@ class AgentCoordinator(
                 override fun onTurnComplete() {
                     liveAudio.markTurnComplete()
                     val text = transcriptBuffer.toString().trim()
+                    val inputText = inputBuffer.toString().trim()
+                    inputBuffer.clear()
                     transcriptBuffer.clear()
+                    if (inputText.isNotBlank()) {
+                        scope.launch { memoryRepository.addTurn(currentSessionId, "user", inputText, "live") }
+                    }
                     if (text.isNotBlank()) {
                         scope.launch {
                             memoryRepository.addTurn(currentSessionId, "assistant", text, "live")
@@ -489,7 +501,7 @@ class AgentCoordinator(
     private fun startLiveAudioCapture() {
         val s = settingsStore.current
         liveAudio.startRecording(
-            silenceGateEnabled = s.enableAudioSilenceGate,
+            silenceGateEnabled = false, // Stream silence too; Gemini owns endpoint detection as in Glide.
             bargeInEnabled = s.enableBargeInInterrupt,
             onVoiceDetectedWhilePlaying = {
                 scope.launch {
